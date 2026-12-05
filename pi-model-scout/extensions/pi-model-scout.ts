@@ -66,16 +66,24 @@ const trim = (url: string) => url.replace(/\/+$/, "");
 
 async function discover(cfg: ProviderEntry, signal?: AbortSignal): Promise<ProviderModelConfig[]> {
 	const body = (await getJson(cfg, `${trim(cfg.baseUrl)}/models`, signal)) as { data?: Record<string, any>[] };
-	return (body.data ?? []).map((m) => ({
-		id: m.id,
-		name: m.display_name ?? m.name ?? m.id,
-		reasoning: /reason|thinking|qwen3|r1|gpt-oss/i.test(m.id),
-		input: /gemma|vl|vision|ministral|llava/i.test(m.id) ? ["text", "image"] : ["text"],
-		contextWindow: m.context_length ?? m.max_model_len ?? cfg.contextWindow ?? 32768,
-		maxTokens: cfg.maxTokens ?? 8192,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		...(cfg.compat ? { compat: cfg.compat } : {}),
-	}));
+	return (body.data ?? []).map((m): ProviderModelConfig => {
+		const unslothQwen4 =
+			m.owned_by === "unsloth-studio" && /^unsloth\/qwen4-35b-a3b-gguf(?:$|:)/i.test(m.id);
+		const compat = unslothQwen4
+			? { thinkingFormat: "qwen" as const, supportsReasoningEffort: true, ...cfg.compat }
+			: cfg.compat;
+		return {
+			id: m.id,
+			name: m.display_name ?? m.name ?? m.id,
+			reasoning: unslothQwen4 || /reason|thinking|qwen3|r1|gpt-oss/i.test(m.id),
+			...(unslothQwen4 ? { thinkingLevelMap: { minimal: null, medium: null, xhigh: "xhigh" } } : {}),
+			input: /gemma|vl|vision|ministral|llava/i.test(m.id) ? ["text", "image"] : ["text"],
+			contextWindow: m.context_length ?? m.max_model_len ?? cfg.contextWindow ?? 32768,
+			maxTokens: cfg.maxTokens ?? 8192,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			...(compat ? { compat } : {}),
+		};
+	});
 }
 
 interface UnslothConnection {
