@@ -64,26 +64,66 @@ async function getJson(cfg: ProviderEntry, url: string, signal?: AbortSignal): P
 
 const trim = (url: string) => url.replace(/\/+$/, "");
 
+interface CatalogModel {
+	id: string;
+	display_name?: string;
+	name?: string;
+	context_length?: number;
+	max_model_len?: number;
+	owned_by?: string;
+	quant?: unknown;
+	supports_reasoning?: unknown;
+	reasoning_style?: unknown;
+	reasoning_effort_levels?: unknown;
+}
+
+const QWEN4 = /(?:^|[^a-z0-9])qwen4(?:$|[^a-z0-9])/i;
+const THINKING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+function discoverReasoning(model: CatalogModel, cfg: ProviderEntry) {
+	const qwen4 = QWEN4.test(model.id);
+	const reported = model.reasoning_effort_levels;
+	const advertisedEfforts = Array.isArray(reported)
+		? THINKING_EFFORTS.filter((level) => reported.includes(level))
+		: undefined;
+	const reasoning = typeof model.supports_reasoning === "boolean"
+		? model.supports_reasoning
+		: !!advertisedEfforts?.length || qwen4 || /reason|thinking|qwen3|r1|gpt-oss/i.test(model.id);
+
+	// shortcut: Studio's older GGUF catalog omits the reasoning fields. Drop this fallback when it advertises them.
+	const legacyQwen4Gguf = qwen4 && (typeof model.quant === "string" || /[-.]gguf(?:$|:)/i.test(model.id));
+	const openAICompletions = (cfg.api ?? "openai-completions") === "openai-completions";
+	const style = model.owned_by === "unsloth-studio" && openAICompletions
+		? (model.reasoning_style ?? (legacyQwen4Gguf ? "enable_thinking_effort" : undefined))
+		: undefined;
+	const studioFormat = (style === "enable_thinking" || style === "enable_thinking_effort")
+		&& (cfg.compat?.thinkingFormat ?? "qwen") === "qwen";
+	const compat = reasoning && studioFormat
+		? { thinkingFormat: "qwen" as const, supportsReasoningEffort: style === "enable_thinking_effort", ...cfg.compat }
+		: cfg.compat;
+
+	const supportedEfforts = advertisedEfforts ?? (qwen4 && studioFormat && style === "enable_thinking_effort"
+		? ["low", "high", "xhigh"] : undefined);
+	const booleanThinking = openAICompletions
+		&& (compat?.supportsReasoningEffort === false || compat?.thinkingFormat === "qwen-chat-template");
+	const efforts = booleanThinking || supportedEfforts?.length === 0 ? ["high"] : supportedEfforts;
+	const thinkingLevelMap = reasoning && efforts
+		? Object.fromEntries(THINKING_EFFORTS.map((level) => [level, efforts.includes(level) ? level : null]))
+		: undefined;
+	return { reasoning, ...(thinkingLevelMap ? { thinkingLevelMap } : {}), ...(compat ? { compat } : {}) };
+}
+
 async function discover(cfg: ProviderEntry, signal?: AbortSignal): Promise<ProviderModelConfig[]> {
-	const body = (await getJson(cfg, `${trim(cfg.baseUrl)}/models`, signal)) as { data?: Record<string, any>[] };
-	return (body.data ?? []).map((m): ProviderModelConfig => {
-		const unslothQwen4 =
-			m.owned_by === "unsloth-studio" && /^unsloth\/qwen4-35b-a3b-gguf(?:$|:)/i.test(m.id);
-		const compat = unslothQwen4
-			? { thinkingFormat: "qwen" as const, supportsReasoningEffort: true, ...cfg.compat }
-			: cfg.compat;
-		return {
-			id: m.id,
-			name: m.display_name ?? m.name ?? m.id,
-			reasoning: unslothQwen4 || /reason|thinking|qwen3|r1|gpt-oss/i.test(m.id),
-			...(unslothQwen4 ? { thinkingLevelMap: { minimal: null, medium: null, xhigh: "xhigh" } } : {}),
-			input: /gemma|vl|vision|ministral|llava/i.test(m.id) ? ["text", "image"] : ["text"],
-			contextWindow: m.context_length ?? m.max_model_len ?? cfg.contextWindow ?? 32768,
-			maxTokens: cfg.maxTokens ?? 8192,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			...(compat ? { compat } : {}),
-		};
-	});
+	const body = (await getJson(cfg, `${trim(cfg.baseUrl)}/models`, signal)) as { data?: CatalogModel[] };
+	return (body.data ?? []).filter((model) => typeof model?.id === "string" && model.id.length > 0).map((m) => ({
+		id: m.id,
+		name: m.display_name ?? m.name ?? m.id,
+		...discoverReasoning(m, cfg),
+		input: /gemma|vl|vision|ministral|llava/i.test(m.id) ? ["text", "image"] : ["text"],
+		contextWindow: m.context_length ?? m.max_model_len ?? cfg.contextWindow ?? 32768,
+		maxTokens: cfg.maxTokens ?? 8192,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	}));
 }
 
 interface UnslothConnection {

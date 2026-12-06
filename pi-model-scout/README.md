@@ -80,7 +80,9 @@ pi --model cobomi/unsloth/Qwen3.8-27B-GGUF
 Each discovery request times out after 2 seconds, so an unreachable server delays startup by at most about 2 seconds. Discovery errors are shown as a pi notification once the session starts. In print/JSON mode, where there is no UI, they are written to stderr with the prefix `[pi-model-scout]`.
 4. **Unsloth Studio only:** it also calls `GET {root}/api/providers/` (Unsloth's API path, not part of the OpenAI spec). Each enabled connected service becomes its own provider named `<provider>-<service>`, for example `cobomi-openrouter`. Requests for those models still go to Unsloth's `/v1/chat/completions` and carry extra body fields that tell Unsloth which service to forward them to (`provider_id`, `provider_type`, `external_model`). For servers other than Unsloth, this step quietly does nothing.
 
-Context length is taken from `context_length` or `max_model_len` in the `/models` response, if present. Reasoning and image support are guessed from the model ID. To correct them, use pi's `modelOverrides` in `models.json`:
+Context length is taken from `context_length` or `max_model_len` in the `/models` response, if present. Scout uses `supports_reasoning` and `reasoning_effort_levels` when the catalog provides them. Otherwise it uses the model ID as a hint for reasoning support, including Qwen4. Image support is guessed from the model ID.
+
+The server determines how thinking controls are sent. Scout recognizes Unsloth Studio's `enable_thinking` and `enable_thinking_effort` styles and supplies a fallback for Qwen4 GGUFs in older Studio catalogs. Other routes use Pi's usual request format. To specify a server's format or override discovered capabilities, use pi's `modelOverrides` in `models.json`:
 
 ```json
 {
