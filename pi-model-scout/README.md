@@ -94,6 +94,8 @@ Context length is taken from `context_length` or `max_model_len` in the `/models
 }
 ```
 
+Qwen4 GGUF models served by Unsloth Studio offer Off, Low, High, and Xhigh. If `compat.supportsReasoningEffort` is disabled, they offer Off and High. Use Pi's `modelOverrides` to configure the levels and request format for other endpoints.
+
 ## Commands
 
 | Command | Description |

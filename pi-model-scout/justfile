@@ -78,6 +78,11 @@ uninstall-local:
 typecheck: require-deps
     npm run typecheck
 
+# Type-check and verify discovery and chat requests using an isolated Pi config.
+[group: 'check']
+test: typecheck
+    npm test
+
 # fail if placeholders (YOUR_NAME, YOUR_GITHUB_USER, …) are still present
 [group: 'check']
 check-placeholders:
@@ -92,7 +97,7 @@ pack-preview:
 
 # all pre-release checks (what CI should run)
 [group: 'check']
-check: typecheck check-placeholders pack-preview
+check: test check-placeholders pack-preview
 
 # ─── packaging ──────────────────────────────────────────────────────────────
 

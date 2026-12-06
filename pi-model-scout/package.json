@@ -37,6 +37,7 @@
     "image": "https://raw.githubusercontent.com/cobomi-lab/pi-model-scout/main/assets/cobomi-logo.png"
   },
   "scripts": {
+    "test": "node --test",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
